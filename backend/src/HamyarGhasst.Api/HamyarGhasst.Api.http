@@ -1,0 +1,6 @@
+@HamyarGhasst.Api_HostAddress = http://localhost:5081
+
+GET {{HamyarGhasst.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
