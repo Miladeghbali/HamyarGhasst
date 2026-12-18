@@ -109,6 +109,32 @@ builder.Services.AddSwaggerGen(options =>
         Description = "سامانه چندسازمانی خرید اقساطی کارکنان. تمام مبالغ بر حسب واحد پول پیکربندی‌شده (پیش‌فرض IRR - ریال) و تاریخ‌ها به صورت ISO-8601 UTC هستند."
     });
 
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "توکن JWT دریافتی از /api/v1/auth/login"
+    });
+
+    options.AddSecurityDefinition("ClientId", new OpenApiSecurityScheme
+    {
+        Name = "X-Client-Id",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "شناسه کلاینت کلید API برای مسیرهای /api/v1/external/*"
+    });
+
+    options.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
+    {
+        Name = "X-Api-Key",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "مقدار محرمانه کلید API برای مسیرهای /api/v1/external/*"
+    });
+
     var xmlFile = $"{typeof(Program).Assembly.GetName().Name}.xml";
     var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
     if (File.Exists(xmlPath))
