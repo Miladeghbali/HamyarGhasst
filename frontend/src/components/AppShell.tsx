@@ -45,6 +45,16 @@ const NAV_ITEMS: NavItem[] = [
     label: "مدیریت کلیدهای API",
     roles: ["SystemAdmin", "OrganizationAdmin", "Merchant"],
   },
+  {
+    href: "/users",
+    label: "مدیریت کاربران و کارمندان",
+    roles: ["SystemAdmin", "OrganizationAdmin", "Merchant"],
+  },
+  {
+    href: "/setup",
+    label: "تنظیمات دیتابیس و شبکه",
+    roles: ["SystemAdmin"],
+  },
 ];
 
 export function AppShell({ title, children }: { title: string; children: React.ReactNode }) {

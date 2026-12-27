@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
-import { ApiClientError } from "@/lib/api";
+import { apiFetch, ApiClientError } from "@/lib/api";
+import type { SetupStatusDto } from "@/lib/types";
 import { ErrorAlert } from "@/components/StateViews";
 
 export default function LoginPage() {
@@ -13,6 +15,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [setupStatus, setSetupStatus] = useState<SetupStatusDto | null>(null);
+
+  useEffect(() => {
+    apiFetch<SetupStatusDto>("/api/v1/setup/status")
+      .then((st) => setSetupStatus(st))
+      .catch(() => setSetupStatus(null));
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -37,7 +46,7 @@ export default function LoginPage() {
       if (err instanceof ApiClientError) {
         setError(err.message);
       } else {
-        setError("ارتباط با سرور برقرار نشد. از فعال بودن سرویس API اطمینان حاصل کنید.");
+        setError("ارتباط با سرور برقرار نشد. از فعال بودن سرویس API یا تنظیم آدرس آن در صفحه راه‌اندازی اطمینان حاصل کنید.");
       }
     } finally {
       setLoading(false);
@@ -51,6 +60,18 @@ export default function LoginPage() {
           <h1 className="text-2xl font-extrabold text-brand-900">همیارقسط</h1>
           <p className="mt-1 text-sm text-slate-600">ورود به سامانه خرید اقساطی کارکنان</p>
         </div>
+
+        {setupStatus && !setupStatus.isInitialized && (
+          <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+            <p className="font-bold">سامانه هنوز راه‌اندازی اولیه نشده است (دیتابیس یا مدیر اصلی تنظیم نشده).</p>
+            <Link
+              href="/setup"
+              className="mt-2 inline-block rounded-lg bg-amber-700 px-3 py-1.5 font-semibold text-white hover:bg-amber-800"
+            >
+              رفتن به صفحه راه‌اندازی گرافیکی (/setup)
+            </Link>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4">
@@ -71,7 +92,7 @@ export default function LoginPage() {
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="مثلاً sysadmin یا finance1"
+              placeholder="مثلاً sysadmin، merchant1 یا emp1"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-600"
             />
           </div>
@@ -101,14 +122,16 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
+        <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs">
+          <Link href="/setup" className="font-semibold text-brand-700 hover:underline">
+            پیکربندی دیتابیس، IP و پورت (/setup)
+          </Link>
+        </div>
+
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
           <p className="font-semibold text-slate-800">حساب‌های نمونهٔ محیط توسعه (غیرواقعی):</p>
           <p className="mt-1 leading-6">
-            نام‌های کاربری <code className="font-mono">sysadmin</code>،{" "}
-            <code className="font-mono">orgadmin1</code>،{" "}
-            <code className="font-mono">finance1</code>،{" "}
-            <code className="font-mono">merchant1</code> و{" "}
-            <code className="font-mono">emp1</code> در صورت فعال بودن seed توسعه ساخته می‌شوند (رمز نمونه در مستندات README آمده است).
+            مدیر: <code className="font-mono">sysadmin</code> • نماینده سازمان: <code className="font-mono">orgadmin1</code> • امور مالی: <code className="font-mono">finance1</code> • فروشگاه/کارمند فروشگاه: <code className="font-mono">merchant1</code> / <code className="font-mono">merchant1_staff</code> / <code className="font-mono">merchant2</code> • کارمندان: <code className="font-mono">emp1</code> / <code className="font-mono">emp2</code> / <code className="font-mono">emp3</code>
           </p>
         </div>
       </div>

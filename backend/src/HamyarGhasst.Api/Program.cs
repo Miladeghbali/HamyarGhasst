@@ -16,13 +16,17 @@ using Microsoft.OpenApi;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentContext, HttpCurrentContext>();
 builder.Services.AddSingleton<IApiKeyRateLimiter, InMemoryApiKeyRateLimiter>();
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsProduction());
+builder.Services.AddInfrastructure(
+    builder.Configuration,
+    builder.Environment.IsProduction(),
+    builder.Environment.ContentRootPath);
 
 builder.Services.PostConfigure<JwtOptions>(options =>
 {
@@ -73,7 +77,14 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendPolicy", policy =>
     {
-        policy.WithOrigins(allowedOrigins)
+        policy.SetIsOriginAllowed(origin =>
+            {
+                if (allowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase))
+                    return true;
+                if (builder.Environment.IsDevelopment() && Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+                    return uri.Host is "localhost" or "127.0.0.1";
+                return false;
+            })
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -155,9 +166,9 @@ if (app.Environment.IsDevelopment())
 else
 {
     app.UseHsts();
+    app.UseHttpsRedirection();
 }
 
-app.UseHttpsRedirection();
 app.UseCors("FrontendPolicy");
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -166,16 +177,18 @@ app.UseAuthorization();
 app.MapHealthChecks("/health");
 app.MapControllers();
 
-if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Seed:EnableDemoData"))
+if (app.Environment.IsDevelopment() &&
+    app.Configuration.GetValue<bool>("Seed:EnableDemoData") &&
+    !string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("DefaultConnection")))
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<HamyarGhasstDbContext>();
     if (db.Database.IsSqlServer())
     {
         await db.Database.MigrateAsync();
+        var seeder = scope.ServiceProvider.GetRequiredService<DemoDataSeeder>();
+        await seeder.SeedAsync();
     }
-    var seeder = scope.ServiceProvider.GetRequiredService<DemoDataSeeder>();
-    await seeder.SeedAsync();
 }
 
 app.Run();

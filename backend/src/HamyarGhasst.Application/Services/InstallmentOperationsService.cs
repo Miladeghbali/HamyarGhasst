@@ -75,6 +75,19 @@ public sealed record EmployeeDashboardDto(
     IReadOnlyList<OrderListItemDto> Orders,
     IReadOnlyList<InstallmentReportItemDto> UpcomingInstallments);
 
+public sealed record MerchantOrganizationBalanceDto(
+    Guid MerchantId,
+    string MerchantName,
+    Guid OrganizationId,
+    string OrganizationCode,
+    string OrganizationName,
+    int OrdersCount,
+    decimal TotalSalesAmount,
+    decimal SettledAmount,
+    decimal RemainingBalance,
+    decimal OverdueAmount,
+    string Currency);
+
 public sealed record OverviewStatsDto(
     string ScopeRole,
     string Currency,
@@ -523,6 +536,70 @@ public sealed class InstallmentOperationsService
             employee.Currency,
             orders,
             schedules));
+    }
+
+    public async Task<AppResult<IReadOnlyList<MerchantOrganizationBalanceDto>>> GetMerchantOrganizationBalancesAsync(
+        Guid? merchantId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_current.IsUserAuthenticated || !_current.UserRole.HasValue)
+            return AppResult<IReadOnlyList<MerchantOrganizationBalanceDto>>.Failure("UNAUTHORIZED", "احراز هویت الزامی است.", 401);
+
+        if (_current.UserRole.Value is not (UserRole.SystemAdmin or UserRole.Merchant))
+            return AppResult<IReadOnlyList<MerchantOrganizationBalanceDto>>.Failure("FORBIDDEN", "این گزارش فقط برای فروشگاه یا مدیر سامانه است.", 403);
+
+        var query = _db.InstallmentOrders
+            .AsNoTracking()
+            .Include(o => o.Merchant)
+            .Include(o => o.Organization)
+            .Include(o => o.Schedules)
+            .Where(o => o.Status == InstallmentOrderStatus.Approved || o.Status == InstallmentOrderStatus.Completed);
+
+        if (_current.UserRole.Value == UserRole.Merchant)
+        {
+            if (!_current.UserMerchantId.HasValue)
+                return AppResult<IReadOnlyList<MerchantOrganizationBalanceDto>>.Failure("FORBIDDEN", "فروشگاه کاربر مشخص نیست.", 403);
+            if (merchantId.HasValue && merchantId.Value != _current.UserMerchantId.Value)
+                return AppResult<IReadOnlyList<MerchantOrganizationBalanceDto>>.Failure("FORBIDDEN_CROSS_TENANT", "دسترسی به حساب فروشگاه دیگر مجاز نیست.", 403);
+
+            query = query.Where(o => o.MerchantId == _current.UserMerchantId.Value);
+        }
+        else if (merchantId.HasValue)
+        {
+            query = query.Where(o => o.MerchantId == merchantId.Value);
+        }
+
+        var orders = await query.ToListAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+
+        var grouped = orders
+            .GroupBy(o => new { o.MerchantId, MerchantName = o.Merchant.Name, o.OrganizationId, o.Organization.Code, OrganizationName = o.Organization.Name, o.Currency })
+            .Select(g =>
+            {
+                var totalSales = g.Sum(x => x.PrincipalAmount);
+                var settled = g.SelectMany(x => x.Schedules).Sum(s => s.PaidAmount);
+                var overdue = g.SelectMany(x => x.Schedules)
+                    .Where(s => !s.IsSettled && (s.Status == InstallmentStatus.Overdue || (s.Status == InstallmentStatus.Pending && s.DueDateUtc < now)))
+                    .Sum(s => s.RemainingAmount);
+
+                return new MerchantOrganizationBalanceDto(
+                    g.Key.MerchantId,
+                    g.Key.MerchantName,
+                    g.Key.OrganizationId,
+                    g.Key.Code,
+                    g.Key.OrganizationName,
+                    g.Count(),
+                    decimal.Round(totalSales, 2, MidpointRounding.AwayFromZero),
+                    decimal.Round(settled, 2, MidpointRounding.AwayFromZero),
+                    decimal.Round(decimal.Max(0m, totalSales - settled), 2, MidpointRounding.AwayFromZero),
+                    decimal.Round(overdue, 2, MidpointRounding.AwayFromZero),
+                    g.Key.Currency);
+            })
+            .OrderByDescending(x => x.RemainingBalance)
+            .ThenBy(x => x.OrganizationName)
+            .ToList();
+
+        return AppResult<IReadOnlyList<MerchantOrganizationBalanceDto>>.Success(grouped);
     }
 
     private AppResult<IQueryable<InstallmentOrder>> ApplyTenantScopeToOrders(

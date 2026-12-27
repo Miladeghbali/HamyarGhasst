@@ -1,4 +1,26 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5145";
+const DEFAULT_API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5145";
+const RUNTIME_API_KEY = "hamyarghasst_api_base";
+
+export function getApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    const saved = window.localStorage.getItem(RUNTIME_API_KEY);
+    if (saved && /^https?:\/\//i.test(saved.trim())) {
+      return saved.trim().replace(/\/+$/, "");
+    }
+  }
+  return DEFAULT_API_BASE.replace(/\/+$/, "");
+}
+
+export function setRuntimeApiBaseUrl(url: string): void {
+  if (typeof window !== "undefined") {
+    const cleaned = url.trim().replace(/\/+$/, "");
+    if (cleaned) {
+      window.localStorage.setItem(RUNTIME_API_KEY, cleaned);
+    } else {
+      window.localStorage.removeItem(RUNTIME_API_KEY);
+    }
+  }
+}
 
 export class ApiClientError extends Error {
   code: string;
@@ -19,6 +41,7 @@ export async function apiFetch<T>(
     method?: "GET" | "POST" | "PUT" | "DELETE";
     token?: string | null;
     body?: unknown;
+    baseUrlOverride?: string;
   } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {
@@ -28,7 +51,8 @@ export async function apiFetch<T>(
     headers["Authorization"] = `Bearer ${options.token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const base = (options.baseUrlOverride ?? getApiBaseUrl()).replace(/\/+$/, "");
+  const res = await fetch(`${base}${path}`, {
     method: options.method ?? "GET",
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -54,7 +78,7 @@ export async function apiFetch<T>(
 }
 
 export async function downloadProtectedFile(path: string, token: string, filename: string): Promise<void> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
     method: "GET",
     headers: {
       Authorization: `Bearer ${token}`,

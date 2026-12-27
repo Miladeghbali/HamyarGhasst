@@ -202,3 +202,64 @@ export interface ApiKeyCreatedDto {
   key: ApiKeySummaryDto;
   rawApiKey: string;
 }
+
+export interface SetupStatusDto {
+  isDatabaseConfigured: boolean;
+  canConnectDatabase: boolean;
+  isInitialized: boolean;
+  currentServer?: string | null;
+  currentDatabase?: string | null;
+  currentBackendUrl: string;
+  corsOrigins: string[];
+  databaseError?: string | null;
+}
+
+export interface TestDatabaseConnectionResponse {
+  success: boolean;
+  message: string;
+  serverVersion?: string | null;
+  databaseExists: boolean;
+}
+
+export interface ApplySetupResponse {
+  success: boolean;
+  message: string;
+  backendUrl: string;
+  frontendUrl: string;
+  connectionSummary: string;
+  adminCreated: boolean;
+  demoDataSeeded: boolean;
+  requiresBackendRestart: boolean;
+}
+
+export interface UserListItemDto {
+  id: string;
+  username: string;
+  email: string;
+  fullName: string;
+  mobileNumber: string;
+  role: UserRole;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  merchantId?: string | null;
+  merchantName?: string | null;
+  employeeId?: string | null;
+  employeeCode?: string | null;
+  isActive: boolean;
+  lastLoginAtUtc?: string | null;
+  createdAtUtc: string;
+}
+
+export interface MerchantOrganizationBalanceDto {
+  merchantId: string;
+  merchantName: string;
+  organizationId: string;
+  organizationCode: string;
+  organizationName: string;
+  ordersCount: number;
+  totalSalesAmount: number;
+  settledAmount: number;
+  remainingBalance: number;
+  overdueAmount: number;
+  currency: string;
+}

@@ -69,4 +69,9 @@ public sealed class InstallmentsController : ApiControllerBase
     [Authorize(Roles = "Employee")]
     public async Task<IActionResult> EmployeeDashboard(CancellationToken cancellationToken)
         => FromResult(await _service.GetMyEmployeeDashboardAsync(cancellationToken));
+
+    [HttpGet("merchant/organization-balances")]
+    [Authorize(Roles = "SystemAdmin,Merchant")]
+    public async Task<IActionResult> MerchantOrganizationBalances([FromQuery] Guid? merchantId, CancellationToken cancellationToken)
+        => FromResult(await _service.GetMerchantOrganizationBalancesAsync(merchantId, cancellationToken));
 }

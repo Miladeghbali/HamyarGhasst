@@ -263,12 +263,14 @@ export default function ApiKeysPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {keys.map((k) => (
             <div key={k.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-slate-900">{k.name}</h3>
-                <StatusBadge
-                  label={k.status === "Active" ? "فعال" : k.status === "Revoked" ? "باطل‌شده" : "منقضی"}
-                  tone={k.status === "Active" ? "success" : "danger"}
-                />
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="min-w-0 break-words font-bold text-slate-900">{k.name}</h3>
+                <div className="shrink-0">
+                  <StatusBadge
+                    label={k.status === "Active" ? "فعال" : k.status === "Revoked" ? "باطل‌شده" : "منقضی"}
+                    tone={k.status === "Active" ? "success" : "danger"}
+                  />
+                </div>
               </div>
               <p className="mt-2 font-mono text-xs text-slate-600" dir="ltr">
                 ClientId: {k.clientId} • Prefix: {k.keyPrefix}...

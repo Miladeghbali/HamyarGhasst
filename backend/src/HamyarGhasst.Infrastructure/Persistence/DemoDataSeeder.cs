@@ -66,18 +66,27 @@ public sealed class DemoDataSeeder
 
         // 5. Users across all 5 roles (Demo-only password, non-production)
         const string demoDevPass = "Demo@123456";
-        var users = new[]
+        var hasSysAdmin = await _db.Users.IgnoreQueryFilters().AnyAsync(u => u.Role == UserRole.SystemAdmin, cancellationToken);
+        var users = new List<User>();
+        if (!hasSysAdmin)
         {
-            CreateUser("sysadmin", "sysadmin@hamyarghasst.local", "مدیر کل سامانه", "09120000001", demoDevPass, UserRole.SystemAdmin),
-            CreateUser("orgadmin1", "orgadmin1@pars-demo.local", "نماینده سازمان پارس", "09120000002", demoDevPass, UserRole.OrganizationAdmin, orgId: org1.Id),
-            CreateUser("finance1", "finance1@pars-demo.local", "مسئول مالی سازمان پارس", "09120000003", demoDevPass, UserRole.OrganizationFinance, orgId: org1.Id),
-            CreateUser("finance2", "finance2@sepehr-demo.local", "مسئول مالی سپهر", "09130000003", demoDevPass, UserRole.OrganizationFinance, orgId: org2.Id),
-            CreateUser("merchant1", "merchant1@ava-demo.local", "مدیر فروشگاه آوا", "09120000004", demoDevPass, UserRole.Merchant, merchantId: merchant1.Id),
-            CreateUser("emp1", "sara@pars-demo.local", "سارا محمدی", "09123456789", demoDevPass, UserRole.Employee, orgId: org1.Id, employeeId: emp1.Id)
-        };
+            users.Add(CreateUser("sysadmin", "sysadmin@hamyarghasst.local", "مدیر کل سامانه", "09120000001", demoDevPass, UserRole.SystemAdmin));
+        }
+
+        var orgAdmin1 = CreateUser("orgadmin1", "orgadmin1@pars-demo.local", "نماینده سازمان پارس", "09120000002", demoDevPass, UserRole.OrganizationAdmin, orgId: org1.Id);
+        var finance1 = CreateUser("finance1", "finance1@pars-demo.local", "مسئول مالی سازمان پارس", "09120000003", demoDevPass, UserRole.OrganizationFinance, orgId: org1.Id);
+        var finance2 = CreateUser("finance2", "finance2@sepehr-demo.local", "مسئول مالی سپهر", "09130000003", demoDevPass, UserRole.OrganizationFinance, orgId: org2.Id);
+        var merchantUser1 = CreateUser("merchant1", "merchant1@ava-demo.local", "مدیر فروشگاه آوا", "09120000004", demoDevPass, UserRole.Merchant, merchantId: merchant1.Id);
+        var merchantStaff1 = CreateUser("merchant1_staff", "staff1@ava-demo.local", "کارمند فروش فروشگاه آوا", "09120000005", demoDevPass, UserRole.Merchant, merchantId: merchant1.Id);
+        var merchantUser2 = CreateUser("merchant2", "merchant2@mehr-demo.local", "مدیر فروشگاه مهر", "09120000006", demoDevPass, UserRole.Merchant, merchantId: merchant2.Id);
+        var empUser1 = CreateUser("emp1", "sara@pars-demo.local", "سارا محمدی", "09123456789", demoDevPass, UserRole.Employee, orgId: org1.Id, employeeId: emp1.Id);
+        var empUser2 = CreateUser("emp2", "reza@pars-demo.local", "رضا کریمی", "09129876543", demoDevPass, UserRole.Employee, orgId: org1.Id, employeeId: emp2.Id);
+        var empUser3 = CreateUser("emp3", "mehdi@sepehr-demo.local", "مهدی حسینی", "09131112233", demoDevPass, UserRole.Employee, orgId: org2.Id, employeeId: emp3.Id);
+
+        users.AddRange([orgAdmin1, finance1, finance2, merchantUser1, merchantStaff1, merchantUser2, empUser1, empUser2, empUser3]);
         _db.Users.AddRange(users);
 
-        // 6. Sample approved installment order for emp1 (3 installments, 1st deducted from payroll)
+        // 6. Sample approved installment orders across organizations & merchants
         var order1 = new InstallmentOrder(
             "HG-DEMO-10001",
             "SEED-IDEM-001",
@@ -89,7 +98,7 @@ public sealed class DemoDataSeeder
             3,
             _policy.Currency);
 
-        var entries = InstallmentCalculator.GenerateSchedule(
+        var entries1 = InstallmentCalculator.GenerateSchedule(
             30_000_000m,
             3,
             now.AddMonths(-1),
@@ -97,21 +106,42 @@ public sealed class DemoDataSeeder
             _policy.RemainderMode,
             _policy.DueDayOfMonth);
 
-        var schedules = entries.Select(e =>
+        var schedules1 = entries1.Select(e =>
             new InstallmentSchedule(order1.Id, e.InstallmentNumber, e.DueDateUtc, e.Amount, _policy.Currency)).ToList();
-        order1.Approve(schedules, now.AddMonths(-1));
+        order1.Approve(schedules1, now.AddMonths(-1));
 
-        // Mark 1st installment as deducted from payroll so finance & employee dashboards have realistic state
-        var firstSchedule = schedules[0];
+        var firstSchedule = schedules1[0];
         firstSchedule.RecordPayrollResult(
             PayrollDeductionResult.Succeeded,
             firstSchedule.Amount,
             "PAY-1405-08",
             "کسر موفق از لیست حقوق نمونه",
-            users[2].Id,
+            finance1.Id,
             now.AddDays(-5));
 
-        _db.InstallmentOrders.Add(order1);
+        // Second sample order: emp3 (ORG-ISF) at merchant1 (so merchant1 has receivables from 2 different organizations)
+        var order2 = new InstallmentOrder(
+            "HG-DEMO-10002",
+            "SEED-IDEM-002",
+            org2.Id,
+            emp3.Id,
+            merchant1.Id,
+            "INV-DEMO-502",
+            18_000_000m,
+            3,
+            _policy.Currency);
+        var entries2 = InstallmentCalculator.GenerateSchedule(
+            18_000_000m,
+            3,
+            now.AddDays(-10),
+            _policy.RoundingUnit,
+            _policy.RemainderMode,
+            _policy.DueDayOfMonth);
+        var schedules2 = entries2.Select(e =>
+            new InstallmentSchedule(order2.Id, e.InstallmentNumber, e.DueDateUtc, e.Amount, _policy.Currency)).ToList();
+        order2.Approve(schedules2, now.AddDays(-10));
+
+        _db.InstallmentOrders.AddRange(order1, order2);
         _db.PayrollDeductionRecords.Add(new PayrollDeductionRecord(
             org1.Id,
             firstSchedule.Id,
@@ -121,7 +151,7 @@ public sealed class DemoDataSeeder
             firstSchedule.Amount,
             "PAY-1405-08",
             "داده آزمایشی اولیه",
-            users[2].Id,
+            finance1.Id,
             now.AddDays(-5)));
 
         // 7. Create a deterministic non-production API key ONLY hashed in DB?

@@ -13,8 +13,10 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HamyarGhasst.IntegrationTests;
 
@@ -46,6 +48,8 @@ public sealed class HamyarGhasstApiFactory : WebApplicationFactory<Program>, IDi
 
         builder.ConfigureServices(services =>
         {
+            services.RemoveAll<DbContextOptions<HamyarGhasstDbContext>>();
+            services.RemoveAll<IDbContextOptionsConfiguration<HamyarGhasstDbContext>>();
             services.AddDbContext<HamyarGhasstDbContext>(options =>
                 options.UseSqlite(_connection));
 
@@ -305,6 +309,72 @@ public class EndToEndFlowTests : IClassFixture<HamyarGhasstApiFactory>
         var inquiry = await (await ext.PostAsJsonAsync("/api/v1/external/inquiry", new ExternalInquiryRequest("0076543218")))
             .Content.ReadFromJsonAsync<ExternalInquiryResponse>(JsonOptions);
         Assert.Equal(80_000_000m, inquiry!.AvailableCredit);
+    }
+
+    [Fact]
+    public async Task MerchantOrganizationBalancesAndStaffLogin_EnforceScopeAndAllowStoreUsers()
+    {
+        var m1Client = _factory.CreateClient();
+        var m1Token = await LoginAsync(m1Client, "merchant1", "Demo@123456");
+        m1Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", m1Token);
+
+        // Merchant1 sees balances per organization (ORG-TEH & ORG-ISF)
+        var balances = await m1Client.GetFromJsonAsync<List<MerchantOrganizationBalanceDto>>("/api/v1/merchant/organization-balances", JsonOptions);
+        Assert.NotNull(balances);
+        Assert.Contains(balances!, b => b.OrganizationCode == "ORG-TEH" && b.RemainingBalance >= 20_000_000m);
+        Assert.Contains(balances!, b => b.OrganizationCode == "ORG-ISF" && b.RemainingBalance >= 18_000_000m);
+
+        // Merchant1 creates a new store staff user
+        var staffRes = await m1Client.PostAsJsonAsync("/api/v1/users", new CreateUserAccountRequest(
+            "merchant1_cashier",
+            "cashier@ava-demo.local",
+            "صندوقدار فروشگاه آوا",
+            "09120009988",
+            "Staff@12345",
+            UserRole.Merchant,
+            null,
+            null,
+            null));
+        staffRes.EnsureSuccessStatusCode();
+
+        // Store staff can immediately log in and view organization balances
+        var staffClient = _factory.CreateClient();
+        var staffToken = await LoginAsync(staffClient, "merchant1_cashier", "Staff@12345");
+        staffClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", staffToken);
+        var staffBalances = await staffClient.GetFromJsonAsync<List<MerchantOrganizationBalanceDto>>("/api/v1/merchant/organization-balances", JsonOptions);
+        Assert.Equal(balances!.Count, staffBalances!.Count);
+
+        // Merchant cannot create SystemAdmin
+        var forbiddenCreate = await m1Client.PostAsJsonAsync("/api/v1/users", new CreateUserAccountRequest(
+            "eviladmin", "e@x.local", "Hacker", "09120009977", "Pass@12345", UserRole.SystemAdmin, null, null, null));
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenCreate.StatusCode);
+
+        // Merchant2 does not see Merchant1's organization balances
+        var m2Client = _factory.CreateClient();
+        var m2Token = await LoginAsync(m2Client, "merchant2", "Demo@123456");
+        m2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", m2Token);
+        var m2Balances = await m2Client.GetFromJsonAsync<List<MerchantOrganizationBalanceDto>>("/api/v1/merchant/organization-balances", JsonOptions);
+        Assert.Empty(m2Balances!);
+
+        // Seeded emp2 can log in directly
+        var emp2Client = _factory.CreateClient();
+        var emp2Token = await LoginAsync(emp2Client, "emp2", "Demo@123456");
+        emp2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", emp2Token);
+        var emp2Dash = await emp2Client.GetFromJsonAsync<EmployeeDashboardDto>("/api/v1/employee/dashboard", JsonOptions);
+        Assert.Equal("P-1002", emp2Dash!.EmployeeCode);
+    }
+
+    [Fact]
+    public async Task SetupEndpoints_LockMutationsWhenSystemAdminAlreadyExists()
+    {
+        var anon = _factory.CreateClient();
+        var status = await anon.GetFromJsonAsync<SetupStatusDto>("/api/v1/setup/status", JsonOptions);
+        Assert.NotNull(status);
+        Assert.True(status!.IsInitialized);
+
+        var lockedTest = await anon.PostAsJsonAsync("/api/v1/setup/test-db",
+            new TestDatabaseConnectionRequest(".\\MILAD", "HamyarGhasstDb", true, null, null));
+        Assert.Equal(HttpStatusCode.Forbidden, lockedTest.StatusCode);
     }
 
     private sealed class FailingSmsService : ISmsService
