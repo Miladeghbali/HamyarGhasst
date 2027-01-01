@@ -19,12 +19,24 @@ function generateRandomString(len: number): string {
   return Array.from(arr, (b) => chars[b % chars.length]).join("");
 }
 
+const INSTANCE_PRESETS = [".\\MILAD", ".\\SQLEXPRESS", "(localdb)\\mssqllocaldb", "localhost,1433"];
+const HOST_PRESETS = [
+  { label: "localhost (محلی)", value: "localhost" },
+  { label: "127.0.0.1", value: "127.0.0.1" },
+  { label: "0.0.0.0 (همه IPها / شبکه)", value: "0.0.0.0" },
+];
+
 export default function SetupPage() {
-  const { token, user } = useAuth();
+  const { token, user, login, logout } = useAuth();
 
   const [backendTargetUrl, setBackendTargetUrl] = useState("http://localhost:5145");
   const [status, setStatus] = useState<SetupStatusDto | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
+
+  // Inline SystemAdmin unlock form when already initialized
+  const [unlockUsername, setUnlockUsername] = useState("sysadmin");
+  const [unlockPassword, setUnlockPassword] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
 
   // Database settings
   const [serverInstance, setServerInstance] = useState(".\\MILAD");
@@ -58,6 +70,7 @@ export default function SetupPage() {
   const [applying, setApplying] = useState(false);
   const [applyResult, setApplyResult] = useState<ApplySetupResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const loadInitial = useCallback(async (overrideUrl?: string) => {
     setLoadingStatus(true);
@@ -108,6 +121,32 @@ export default function SetupPage() {
   }, [loadInitial]);
 
   const isLockedForAnon = Boolean(status?.isInitialized && user?.role !== "SystemAdmin");
+
+  async function handleUnlockAdmin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setInfoMsg(null);
+    if (!unlockUsername.trim() || !unlockPassword) {
+      setError("نام کاربری و رمز عبور مدیر اصلی را وارد کنید.");
+      return;
+    }
+    setUnlocking(true);
+    try {
+      setRuntimeApiBaseUrl(backendTargetUrl);
+      const profile = await login(unlockUsername.trim(), unlockPassword);
+      if (profile.role !== "SystemAdmin") {
+        logout();
+        setError("فقط حساب مدیر اصلی سامانه (SystemAdmin) مجاز به تغییر تنظیمات سیستم است.");
+      } else {
+        setUnlockPassword("");
+        setInfoMsg("دسترسی مدیر اصلی با موفقیت تأیید شد. اکنون می‌توانید تنظیمات را ویرایش و ذخیره کنید.");
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "نام کاربری یا رمز عبور نادرست است.");
+    } finally {
+      setUnlocking(false);
+    }
+  }
 
   async function handleTestDb() {
     setError(null);
@@ -195,7 +234,6 @@ export default function SetupPage() {
       const nextApiUrl = res.backendUrl;
       setRuntimeApiBaseUrl(nextApiUrl);
 
-      // Obtain admin token if this was the initial setup so /api/runtime-config authorizes the update
       let authToken = token;
       if (!authToken && adminUsername.trim() && adminPassword) {
         try {
@@ -235,22 +273,53 @@ export default function SetupPage() {
     }
   }
 
+  const normalizedCustomDir = customDatabaseDirectory.trim().replace(/[\\/]+$/, "");
+  const cleanDbName = databaseName.trim() || "HamyarGhasstDb";
+
   return (
     <main className="min-h-screen bg-slate-100 px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl space-y-6">
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center">
+        {/* Header */}
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-extrabold text-brand-900">راه‌اندازی گرافیکی و پیکربندی همیارقسط</h1>
             <p className="mt-1 text-sm text-slate-600">
               تنظیم اینستنس و مسیر دیتابیس SQL Server، IP و پورت بک‌اند/فرانت‌اند و ساخت مدیر اصلی سامانه
             </p>
           </div>
-          <Link
-            href="/login"
-            className="self-start rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            بازگشت به صفحه ورود
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {user && (
+              <Link
+                href="/"
+                className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+              >
+                ورود به داشبورد
+              </Link>
+            )}
+            <Link
+              href="/login"
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              صفحه ورود
+            </Link>
+          </div>
+        </div>
+
+        {/* Visual Stepper */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            { num: "۱", title: "اتصال به API" },
+            { num: "۲", title: "مسیر و اینستنس دیتابیس" },
+            { num: "۳", title: "IP و پورت شبکه" },
+            { num: "۴", title: "مدیر اصلی و راه‌اندازی" },
+          ].map((step) => (
+            <div key={step.num} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 shadow-sm">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white">
+                {step.num}
+              </span>
+              <span>{step.title}</span>
+            </div>
+          ))}
         </div>
 
         {/* Backend endpoint probe */}
@@ -283,28 +352,71 @@ export default function SetupPage() {
             </div>
           ) : (
             status && (
-              <div className="mt-4 flex flex-wrap gap-2 text-xs">
-                <StatusBadge
-                  label={status.isDatabaseConfigured ? "رشته اتصال تنظیم شده" : "دیتابیس تنظیم نشده"}
-                  tone={status.isDatabaseConfigured ? "info" : "warning"}
-                />
-                <StatusBadge
-                  label={status.canConnectDatabase ? "اتصال SQL Server برقرار" : "عدم اتصال به دیتابیس"}
-                  tone={status.canConnectDatabase ? "success" : "danger"}
-                />
-                <StatusBadge
-                  label={status.isInitialized ? "مدیر اصلی ایجاد شده (حالت قفل امنیتی)" : "آماده راه‌اندازی اولیه"}
-                  tone={status.isInitialized ? "success" : "warning"}
-                />
+              <div className="mt-4 space-y-2">
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <StatusBadge
+                    label={status.isDatabaseConfigured ? "رشته اتصال تنظیم شده" : "دیتابیس تنظیم نشده"}
+                    tone={status.isDatabaseConfigured ? "info" : "warning"}
+                  />
+                  <StatusBadge
+                    label={status.canConnectDatabase ? "اتصال SQL Server برقرار" : "عدم اتصال به دیتابیس"}
+                    tone={status.canConnectDatabase ? "success" : "danger"}
+                  />
+                  <StatusBadge
+                    label={status.isInitialized ? "مدیر اصلی ایجاد شده (حالت محافظت‌شده)" : "آماده راه‌اندازی اولیه"}
+                    tone={status.isInitialized ? "success" : "warning"}
+                  />
+                </div>
+                {status.currentServer && (
+                  <p className="text-xs text-slate-600">
+                    پیکربندی فعال فعلی: <span className="font-mono font-semibold" dir="ltr">{status.currentServer} / {status.currentDatabase}</span> — API: <span className="font-mono font-semibold" dir="ltr">{status.currentBackendUrl}</span>
+                  </p>
+                )}
               </div>
             )
           )}
         </section>
 
         {error && <ErrorAlert message={error} />}
+        {infoMsg && <SuccessBanner message={infoMsg} onDismiss={() => setInfoMsg(null)} />}
 
+        {/* Inline SystemAdmin unlock form when already initialized */}
         {isLockedForAnon && (
-          <ErrorAlert message="این سامانه قبلاً راه‌اندازی شده و دارای مدیر اصلی است. برای تغییر تنظیمات دیتابیس یا پورت‌ها ابتدا با حساب مدیر اصلی (SystemAdmin) وارد شوید." />
+          <section className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-5 text-amber-950 shadow-sm">
+            <h2 className="text-base font-extrabold">باز کردن قفل تنظیمات (ورود مدیر اصلی سامانه)</h2>
+            <p className="mt-1 text-xs">
+              این سامانه قبلاً راه‌اندازی شده است. برای تغییر مسیر دیتابیس، اینستنس یا پورت‌ها، رمز مدیر اصلی (<code className="font-mono">SystemAdmin</code>) را همین‌جا وارد کنید:
+            </p>
+            <form onSubmit={handleUnlockAdmin} className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label htmlFor="unlockUser" className="mb-1 block text-xs font-semibold">نام کاربری مدیر</label>
+                <input
+                  id="unlockUser"
+                  dir="ltr"
+                  value={unlockUsername}
+                  onChange={(e) => setUnlockUsername(e.target.value)}
+                  className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div className="flex-1">
+                <label htmlFor="unlockPass" className="mb-1 block text-xs font-semibold">رمز عبور مدیر اصلی</label>
+                <input
+                  id="unlockPass"
+                  type="password"
+                  value={unlockPassword}
+                  onChange={(e) => setUnlockPassword(e.target.value)}
+                  className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={unlocking}
+                className="rounded-xl bg-amber-800 px-5 py-2 text-sm font-bold text-white hover:bg-amber-900 disabled:opacity-60"
+              >
+                {unlocking ? "در حال بررسی..." : "تأیید و باز کردن قفل"}
+              </button>
+            </form>
+          </section>
         )}
 
         {applyResult && (
@@ -332,6 +444,25 @@ export default function SetupPage() {
           {/* Section 2: SQL Server */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="text-base font-bold text-slate-900">۲. تنظیمات اینستنس و مسیر پایگاه داده (SQL Server)</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <span className="self-center text-xs text-slate-500">اینستنس‌های رایج:</span>
+              {INSTANCE_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setServerInstance(preset)}
+                  dir="ltr"
+                  className={`rounded-lg border px-2.5 py-1 font-mono text-xs transition ${
+                    serverInstance === preset
+                      ? "border-brand-600 bg-brand-50 font-bold text-brand-800"
+                      : "border-slate-300 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="serverInstance" className="mb-1 block text-xs font-semibold text-slate-700">
@@ -364,16 +495,22 @@ export default function SetupPage() {
 
               <div className="sm:col-span-2">
                 <label htmlFor="customDbDir" className="mb-1 block text-xs font-semibold text-slate-700">
-                  مسیر دلخواه فایل‌های دیتابیس MDF/LDF (اختیاری — در صورت خالی بودن از مسیر پیش‌فرض SQL Server استفاده می‌شود)
+                  مسیر دلخواه پوشه فایل‌های دیتابیس MDF/LDF (اختیاری — برای دیتابیس جدید)
                 </label>
                 <input
                   id="customDbDir"
                   dir="ltr"
                   value={customDatabaseDirectory}
                   onChange={(e) => setCustomDatabaseDirectory(e.target.value)}
-                  placeholder="مثلاً C:\SqlData\HamyarGhasst"
+                  placeholder="مثلاً C:\SqlData\HamyarGhasst (در صورت خالی بودن از مسیر پیش‌فرض SQL Server استفاده می‌شود)"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono"
                 />
+                {normalizedCustomDir && (
+                  <div className="mt-2 rounded-xl bg-slate-50 p-2.5 font-mono text-xs text-slate-600" dir="ltr">
+                    <div>Data: {normalizedCustomDir}\{cleanDbName}.mdf</div>
+                    <div>Log: {normalizedCustomDir}\{cleanDbName}_log.ldf</div>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-6 sm:col-span-2">
@@ -444,6 +581,23 @@ export default function SetupPage() {
           {/* Section 3: Network & Ports */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="text-base font-bold text-slate-900">۳. تنظیمات IP و پورت‌های بک‌اند و فرانت‌اند</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <span className="self-center text-xs text-slate-500">تنظیم سریع IP هر دو سرویس:</span>
+              {HOST_PRESETS.map((hp) => (
+                <button
+                  key={hp.value}
+                  type="button"
+                  onClick={() => {
+                    setBackendHost(hp.value);
+                    setFrontendHost(hp.value);
+                  }}
+                  className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                >
+                  {hp.label}
+                </button>
+              ))}
+            </div>
+
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label htmlFor="beHost" className="mb-1 block text-xs font-semibold text-slate-700">IP / Host بک‌اند</label>

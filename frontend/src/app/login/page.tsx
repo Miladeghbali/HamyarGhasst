@@ -19,9 +19,14 @@ export default function LoginPage() {
 
   useEffect(() => {
     apiFetch<SetupStatusDto>("/api/v1/setup/status")
-      .then((st) => setSetupStatus(st))
+      .then((st) => {
+        setSetupStatus(st);
+        if (!st.isInitialized) {
+          router.replace("/setup");
+        }
+      })
       .catch(() => setSetupStatus(null));
-  }, []);
+  }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -122,9 +127,12 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs">
-          <Link href="/setup" className="font-semibold text-brand-700 hover:underline">
-            پیکربندی دیتابیس، IP و پورت (/setup)
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <Link
+            href="/setup"
+            className="flex w-full items-center justify-center rounded-xl border border-brand-600 bg-brand-50/70 px-4 py-2.5 text-xs font-bold text-brand-800 transition hover:bg-brand-100"
+          >
+            صفحه گرافیکی تنظیم مسیر دیتابیس، پورت و راه‌اندازی (/setup)
           </Link>
         </div>
 

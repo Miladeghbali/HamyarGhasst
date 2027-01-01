@@ -3,9 +3,10 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { ROLE_LABELS } from "@/lib/format";
-import type { UserRole } from "@/lib/types";
+import type { SetupStatusDto, UserRole } from "@/lib/types";
 import { LoadingState } from "./StateViews";
 
 interface NavItem {
@@ -64,9 +65,21 @@ export function AppShell({ title, children }: { title: string; children: React.R
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
-    if (ready && !user) {
-      router.replace("/login");
-    }
+    if (!ready || user) return;
+
+    let cancelled = false;
+    apiFetch<SetupStatusDto>("/api/v1/setup/status")
+      .then((st) => {
+        if (cancelled) return;
+        router.replace(st.isInitialized ? "/login" : "/setup");
+      })
+      .catch(() => {
+        if (!cancelled) router.replace("/setup");
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [ready, user, router]);
 
   useEffect(() => {
